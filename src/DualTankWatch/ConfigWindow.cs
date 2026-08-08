@@ -8,6 +8,7 @@ namespace DualTankWatch;
 internal sealed class ConfigWindow : Window
 {
     private readonly Plugin plugin;
+    private string actionMessage = string.Empty;
 
     public ConfigWindow(Plugin plugin)
         : base("副坦克监控设置##DualTankWatchConfig")
@@ -27,7 +28,7 @@ internal sealed class ConfigWindow : Window
         var config = plugin.Configuration;
         var changed = false;
 
-        ImGui.TextWrapped("原生焦点目标监控一名坦克；插件自动显示另一名坦克，并固定跟随在原生焦点目标框下方。也可以右键当前小队成员，在玩家菜单中选择“加入副坦克监控”。点击插件监控框会把该角色设为游戏当前目标，但不会自动施法。");
+        ImGui.TextWrapped("原生焦点目标监控一名玩家；插件在其下方显示另一名自定义玩家。可以右键任意当前可见的玩家选择“加入副坦克监控”，也可以先选中玩家，再点击下方按钮。点击插件监控框会把该角色设为游戏当前目标，但不会自动施法。");
         ImGui.Spacing();
 
         var auto = config.AutoSelectOtherTank;
@@ -37,20 +38,35 @@ internal sealed class ConfigWindow : Window
             changed = true;
         }
 
+        if (ImGui.Button("监控当前选中的玩家"))
+        {
+            actionMessage = plugin.TryMonitorCurrentTarget()
+                ? $"已加入：{plugin.Monitor.ManualTargetLabel()}"
+                : "当前目标不是可读取的玩家角色。";
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("清除自定义目标"))
+        {
+            plugin.Monitor.ClearManualTarget();
+            actionMessage = "已清除自定义监控目标。";
+        }
+        if (!string.IsNullOrWhiteSpace(actionMessage))
+            ImGui.TextDisabled(actionMessage);
+
         if (!config.AutoSelectOtherTank)
         {
             var members = plugin.Monitor.PartyMembers();
             var monitored = config.MonitoredContentId;
             if (DrawMemberCombo("监控队员", "monitoredMemberCombo", members, ref monitored))
             {
-                config.MonitoredContentId = monitored;
-                changed = true;
+                var selected = members.FirstOrDefault(member => member.ContentId == monitored);
+                if (selected is null)
+                    plugin.Monitor.ClearManualTarget();
+                else
+                    plugin.Monitor.SetManualTarget(selected);
             }
 
-            var current = members.FirstOrDefault(member => member.ContentId == config.MonitoredContentId);
-            ImGui.TextDisabled(current is null
-                ? "当前固定监控：未指定或该玩家已离开小队"
-                : $"当前固定监控：{MemberLabel(current)}");
+            ImGui.TextDisabled($"当前固定监控：{plugin.Monitor.ManualTargetLabel()}");
         }
 
         DrawSectionTitle("显示");
@@ -98,7 +114,7 @@ internal sealed class ConfigWindow : Window
             config.Save();
 
         ImGui.Spacing();
-        ImGui.TextDisabled("命令：/dtw 开关监控框；/dtw config 打开设置。");
+        ImGui.TextDisabled("命令：/dtw 开关监控框；/dtw add 监控当前选中玩家；/dtw clear 清除；/dtw config 打开设置。");
         ImGui.TextDisabled("防御状态按已知状态 ID 与本地化技能说明双重识别；悬停标签可查看说明。");
     }
 

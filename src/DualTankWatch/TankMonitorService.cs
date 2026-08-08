@@ -1,10 +1,25 @@
 using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Party;
+using Dalamud.Game.ClientState.Statuses;
 using Dalamud.Plugin.Services;
 
 namespace DualTankWatch;
 
-internal sealed class TankMonitorService(IPartyList partyList, Configuration configuration)
+internal sealed record MonitoredTarget(
+    string Name,
+    string Job,
+    uint EntityId,
+    IGameObject? GameObject,
+    uint CurrentHp,
+    uint MaxHp,
+    byte ShieldPercent,
+    IReadOnlyList<IStatus> Statuses);
+
+internal sealed class TankMonitorService(
+    IPartyList partyList,
+    IObjectTable objectTable,
+    Configuration configuration)
 {
     public IReadOnlyList<IPartyMember> PartyMembers()
         => partyList.Where(member => member is not null).ToList();
@@ -24,26 +39,146 @@ internal sealed class TankMonitorService(IPartyList partyList, Configuration con
             : members.FirstOrDefault(member => member.EntityId == entityId);
     }
 
-    public IPartyMember? ResolveMonitoredMember(IGameObject? focusTarget)
+    public MonitoredTarget? ResolveMonitoredTarget(IGameObject? focusTarget)
     {
         var members = PartyMembers();
         if (configuration.AutoSelectOtherTank)
         {
             var tanks = members.Where(IsTank).Take(2).ToList();
             if (focusTarget is not null)
-                return tanks.FirstOrDefault(member => member.EntityId != focusTarget.EntityId);
-            return tanks.FirstOrDefault();
+                return ToTarget(tanks.FirstOrDefault(member => member.EntityId != focusTarget.EntityId));
+            return ToTarget(tanks.FirstOrDefault());
         }
 
-        return ResolveManual(members, configuration.MonitoredContentId);
+        var partyMember = ResolveManualPartyMember(members);
+        if (partyMember is not null)
+            return ToTarget(partyMember);
+
+        var player = ResolveManualPlayer();
+        return player is null ? null : ToTarget(player);
+    }
+
+    public void SetManualTarget(IPartyMember member)
+    {
+        configuration.AutoSelectOtherTank = false;
+        configuration.MonitoredContentId = member.ContentId;
+        configuration.MonitoredObjectId = member.GameObject?.GameObjectId ?? member.EntityId;
+        configuration.MonitoredName = member.Name.TextValue;
+        configuration.MonitoredHomeWorldId = member.World.RowId;
+        configuration.Save();
+    }
+
+    public void SetManualTarget(IPlayerCharacter player, ulong contentId = 0)
+    {
+        configuration.AutoSelectOtherTank = false;
+        configuration.MonitoredContentId = contentId;
+        configuration.MonitoredObjectId = player.GameObjectId;
+        configuration.MonitoredName = player.Name.TextValue;
+        configuration.MonitoredHomeWorldId = player.HomeWorld.RowId;
+        configuration.Save();
+    }
+
+    public void ClearManualTarget()
+    {
+        configuration.MonitoredContentId = 0;
+        configuration.MonitoredObjectId = 0;
+        configuration.MonitoredName = string.Empty;
+        configuration.MonitoredHomeWorldId = 0;
+        configuration.Save();
+    }
+
+    public bool IsManualTarget(IPartyMember member)
+        => !configuration.AutoSelectOtherTank
+           && ((configuration.MonitoredContentId != 0 && configuration.MonitoredContentId == member.ContentId)
+               || MatchesIdentity(member.GameObject?.GameObjectId ?? member.EntityId, member.Name.TextValue, member.World.RowId));
+
+    public bool IsManualTarget(IPlayerCharacter player, ulong contentId = 0)
+        => !configuration.AutoSelectOtherTank
+           && ((contentId != 0 && configuration.MonitoredContentId == contentId)
+               || MatchesIdentity(player.GameObjectId, player.Name.TextValue, player.HomeWorld.RowId));
+
+    public string ManualTargetLabel()
+    {
+        var member = ResolveManualPartyMember(PartyMembers());
+        if (member is not null)
+            return MemberLabel(member.Name.TextValue, member.ClassJob.TryGetValue(out var job) ? job.Abbreviation.ToString() : "?");
+
+        var player = ResolveManualPlayer();
+        if (player is not null)
+            return MemberLabel(player.Name.TextValue, player.ClassJob.TryGetValue(out var job) ? job.Abbreviation.ToString() : "?");
+
+        return string.IsNullOrWhiteSpace(configuration.MonitoredName)
+            ? "未指定"
+            : $"{configuration.MonitoredName}（当前不在可读取范围）";
     }
 
     public static bool IsTank(IPartyMember member)
         => member.ClassJob.TryGetValue(out var job) && job.Role == 1;
 
-    public static byte ShieldPercent(IPartyMember member)
-        => member.GameObject is ICharacter character ? character.ShieldPercentage : (byte)0;
+    private IPartyMember? ResolveManualPartyMember(IEnumerable<IPartyMember> members)
+    {
+        if (configuration.MonitoredContentId != 0)
+        {
+            var byContentId = members.FirstOrDefault(member => member.ContentId == configuration.MonitoredContentId);
+            if (byContentId is not null)
+                return byContentId;
+        }
 
-    private static IPartyMember? ResolveManual(IEnumerable<IPartyMember> members, ulong contentId)
-        => contentId == 0 ? null : members.FirstOrDefault(member => member.ContentId == contentId);
+        return members.FirstOrDefault(member =>
+            MatchesIdentity(member.GameObject?.GameObjectId ?? member.EntityId, member.Name.TextValue, member.World.RowId));
+    }
+
+    private IPlayerCharacter? ResolveManualPlayer()
+    {
+        if (configuration.MonitoredObjectId != 0
+            && objectTable.SearchById(configuration.MonitoredObjectId) is IPlayerCharacter byObjectId)
+            return byObjectId;
+
+        if (string.IsNullOrWhiteSpace(configuration.MonitoredName))
+            return null;
+
+        return objectTable.PlayerObjects
+            .OfType<IPlayerCharacter>()
+            .FirstOrDefault(player =>
+                string.Equals(player.Name.TextValue, configuration.MonitoredName, StringComparison.Ordinal)
+                && (configuration.MonitoredHomeWorldId == 0 || player.HomeWorld.RowId == configuration.MonitoredHomeWorldId));
+    }
+
+    private bool MatchesIdentity(ulong objectId, string name, uint homeWorldId)
+        => (configuration.MonitoredObjectId != 0 && configuration.MonitoredObjectId == objectId)
+           || (!string.IsNullOrWhiteSpace(configuration.MonitoredName)
+               && string.Equals(configuration.MonitoredName, name, StringComparison.Ordinal)
+               && (configuration.MonitoredHomeWorldId == 0 || configuration.MonitoredHomeWorldId == homeWorldId));
+
+    private static MonitoredTarget? ToTarget(IPartyMember? member)
+    {
+        if (member is null)
+            return null;
+        var job = member.ClassJob.TryGetValue(out var classJob) ? classJob.Abbreviation.ToString() : "?";
+        return new MonitoredTarget(
+            member.Name.TextValue,
+            job,
+            member.EntityId,
+            member.GameObject,
+            member.CurrentHP,
+            member.MaxHP,
+            member.GameObject is ICharacter character ? character.ShieldPercentage : (byte)0,
+            member.Statuses.ToList());
+    }
+
+    private static MonitoredTarget ToTarget(IPlayerCharacter player)
+    {
+        var job = player.ClassJob.TryGetValue(out var classJob) ? classJob.Abbreviation.ToString() : "?";
+        return new MonitoredTarget(
+            player.Name.TextValue,
+            job,
+            player.EntityId,
+            player,
+            player.CurrentHp,
+            player.MaxHp,
+            player.ShieldPercentage,
+            player.StatusList.ToList());
+    }
+
+    private static string MemberLabel(string name, string job) => $"{name} [{job}]";
 }
