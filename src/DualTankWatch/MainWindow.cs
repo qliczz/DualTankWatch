@@ -36,12 +36,14 @@ internal sealed class MainWindow : Window
         if (!TryGetFocusAnchor(out var anchorPosition, out var anchorSize))
             return;
 
-        var width = Math.Max(320f, anchorSize.X);
+        var width = plugin.Configuration.WindowWidth;
         Position = new Vector2(
             anchorPosition.X + (anchorSize.X - width) / 2f + plugin.Configuration.HorizontalOffset,
             anchorPosition.Y + anchorSize.Y + plugin.Configuration.VerticalOffset);
         PositionCondition = ImGuiCond.Always;
-        var height = plugin.Configuration.DebugMode ? 360f : 155f;
+        var height = plugin.Configuration.DebugMode
+            ? Math.Max(360f, plugin.Configuration.WindowHeight)
+            : plugin.Configuration.WindowHeight;
         Size = new Vector2(width, height);
         SizeCondition = ImGuiCond.Always;
         SizeConstraints = new WindowSizeConstraints
@@ -53,6 +55,7 @@ internal sealed class MainWindow : Window
 
     public override void Draw()
     {
+        ImGui.SetWindowFontScale(plugin.Configuration.ContentScale);
         var target = plugin.Monitor.ResolveMonitoredTarget(Plugin.TargetManager.FocusTarget);
         if (target is null)
         {

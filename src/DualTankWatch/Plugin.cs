@@ -40,9 +40,15 @@ public sealed class Plugin : IDalamudPlugin
             Configuration.AutoSelectOtherTank = true;
             configurationChanged = true;
         }
-        if (Configuration.Version < 5)
+        if (Configuration.Version < 6)
         {
-            Configuration.Version = 5;
+            Configuration.Version = 6;
+            if (Configuration.WindowWidth <= 0)
+                Configuration.WindowWidth = 360f;
+            if (Configuration.WindowHeight <= 0)
+                Configuration.WindowHeight = 155f;
+            if (Configuration.ContentScale <= 0)
+                Configuration.ContentScale = 1f;
             configurationChanged = true;
         }
         if (configurationChanged)

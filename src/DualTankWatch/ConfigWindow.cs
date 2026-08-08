@@ -82,7 +82,7 @@ internal sealed class ConfigWindow : Window
                 ImGui.TextWrapped(line);
         }
 
-        DrawSectionTitle("显示");
+        DrawSectionTitle("窗口外观");
         changed |= DrawCheckbox("显示护盾条", config.ShowShield, value => config.ShowShield = value);
         changed |= DrawCheckbox("状态后显示 ID（便于排查漏识别）", config.ShowStatusIds, value => config.ShowStatusIds = value);
         changed |= DrawCheckbox("只在战斗中显示", config.ShowOnlyInCombat, value => config.ShowOnlyInCombat = value);
@@ -91,6 +91,27 @@ internal sealed class ConfigWindow : Window
         if (ImGui.SliderFloat("背景透明度", ref opacity, 0.05f, 1f, "%.2f"))
         {
             config.BackgroundOpacity = opacity;
+            changed = true;
+        }
+
+        var windowWidth = config.WindowWidth;
+        if (ImGui.SliderFloat("窗口宽度", ref windowWidth, 260f, 900f, "%.0f px"))
+        {
+            config.WindowWidth = windowWidth;
+            changed = true;
+        }
+
+        var windowHeight = config.WindowHeight;
+        if (ImGui.SliderFloat("窗口高度", ref windowHeight, 120f, 500f, "%.0f px"))
+        {
+            config.WindowHeight = windowHeight;
+            changed = true;
+        }
+
+        var contentScale = config.ContentScale;
+        if (ImGui.SliderFloat("内容缩放", ref contentScale, 0.7f, 2f, "%.2f"))
+        {
+            config.ContentScale = contentScale;
             changed = true;
         }
 
@@ -105,6 +126,17 @@ internal sealed class ConfigWindow : Window
         if (ImGui.SliderFloat("垂直间距", ref verticalOffset, -100f, 200f, "%.0f px"))
         {
             config.VerticalOffset = verticalOffset;
+            changed = true;
+        }
+
+        if (ImGui.Button("恢复窗口外观默认值"))
+        {
+            config.BackgroundOpacity = 0.88f;
+            config.WindowWidth = 360f;
+            config.WindowHeight = 155f;
+            config.ContentScale = 1f;
+            config.HorizontalOffset = 0f;
+            config.VerticalOffset = 6f;
             changed = true;
         }
 
