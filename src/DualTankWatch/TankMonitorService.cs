@@ -112,6 +112,34 @@ internal sealed class TankMonitorService(
             : $"{configuration.MonitoredName}（当前不在可读取范围）";
     }
 
+    public string DescribeResolution(IGameObject? focusTarget)
+    {
+        var members = PartyMembers();
+        if (configuration.AutoSelectOtherTank)
+        {
+            var tanks = members.Where(IsTank).Take(2).ToList();
+            var selected = focusTarget is null
+                ? tanks.FirstOrDefault()
+                : tanks.FirstOrDefault(member => member.EntityId != focusTarget.EntityId);
+            return selected is null
+                ? $"失败：自动模式未找到候选坦克（小队人数={members.Count}，坦克数={tanks.Count}）"
+                : $"成功：自动坦克 {selected.Name.TextValue}，Entity={selected.EntityId}";
+        }
+
+        var partyMember = ResolveManualPartyMember(members);
+        if (partyMember is not null)
+            return $"成功：通过小队身份解析 {partyMember.Name.TextValue}，Entity={partyMember.EntityId}";
+
+        if (configuration.MonitoredObjectId != 0
+            && objectTable.SearchById(configuration.MonitoredObjectId) is IPlayerCharacter byObjectId)
+            return $"成功：通过对象 ID 解析 {byObjectId.Name.TextValue}，Entity={byObjectId.EntityId}";
+
+        var byIdentity = ResolveManualPlayer();
+        return byIdentity is null
+            ? $"失败：对象表中找不到保存的玩家（可见战斗角色={objectTable.PlayerObjects.Count()}）"
+            : $"成功：通过姓名和服务器解析 {byIdentity.Name.TextValue}，Entity={byIdentity.EntityId}";
+    }
+
     public static bool IsTank(IPartyMember member)
         => member.ClassJob.TryGetValue(out var job) && job.Role == 1;
 

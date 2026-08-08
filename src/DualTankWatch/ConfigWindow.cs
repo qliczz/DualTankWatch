@@ -69,6 +69,19 @@ internal sealed class ConfigWindow : Window
             ImGui.TextDisabled($"当前固定监控：{plugin.Monitor.ManualTargetLabel()}");
         }
 
+        var debugMode = config.DebugMode;
+        if (ImGui.Checkbox("Debug 模式（显示目标捕获与解析详情）", ref debugMode))
+        {
+            config.DebugMode = debugMode;
+            changed = true;
+        }
+        if (config.DebugMode)
+        {
+            DrawSectionTitle("Debug 状态");
+            foreach (var line in plugin.DebugLines())
+                ImGui.TextWrapped(line);
+        }
+
         DrawSectionTitle("显示");
         changed |= DrawCheckbox("显示护盾条", config.ShowShield, value => config.ShowShield = value);
         changed |= DrawCheckbox("状态后显示 ID（便于排查漏识别）", config.ShowStatusIds, value => config.ShowStatusIds = value);
@@ -114,7 +127,7 @@ internal sealed class ConfigWindow : Window
             config.Save();
 
         ImGui.Spacing();
-        ImGui.TextDisabled("命令：/dtw 开关监控框；/dtw add 监控当前选中玩家；/dtw clear 清除；/dtw config 打开设置。");
+        ImGui.TextDisabled("命令：/dtw 开关监控框；/dtw add 添加当前玩家；/dtw clear 清除；/dtw debug 切换调试；/dtw config 打开设置。");
         ImGui.TextDisabled("防御状态按已知状态 ID 与本地化技能说明双重识别；悬停标签可查看说明。");
     }
 

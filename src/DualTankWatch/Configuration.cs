@@ -5,7 +5,7 @@ namespace DualTankWatch;
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 4;
+    public int Version { get; set; } = 5;
     public bool AutoSelectOtherTank { get; set; } = true;
     public ulong MonitoredContentId { get; set; }
     public ulong MonitoredObjectId { get; set; }
@@ -14,6 +14,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool ShowShield { get; set; } = true;
     public bool ShowStatusIds { get; set; }
     public bool ShowOnlyInCombat { get; set; }
+    public bool DebugMode { get; set; }
     public float BackgroundOpacity { get; set; } = 0.88f;
     public float HorizontalOffset { get; set; }
     public float VerticalOffset { get; set; } = 6f;

@@ -27,10 +27,10 @@ internal sealed class MainWindow : Window
         Flags = ImGuiWindowFlags.NoTitleBar
                 | ImGuiWindowFlags.NoMove
                 | ImGuiWindowFlags.NoResize
-                | ImGuiWindowFlags.NoScrollbar
-                | ImGuiWindowFlags.NoScrollWithMouse
                 | ImGuiWindowFlags.NoSavedSettings
                 | ImGuiWindowFlags.NoFocusOnAppearing;
+        if (!plugin.Configuration.DebugMode)
+            Flags |= ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
         BgAlpha = plugin.Configuration.BackgroundOpacity;
 
         if (!TryGetFocusAnchor(out var anchorPosition, out var anchorSize))
@@ -41,12 +41,13 @@ internal sealed class MainWindow : Window
             anchorPosition.X + (anchorSize.X - width) / 2f + plugin.Configuration.HorizontalOffset,
             anchorPosition.Y + anchorSize.Y + plugin.Configuration.VerticalOffset);
         PositionCondition = ImGuiCond.Always;
-        Size = new Vector2(width, 155f);
+        var height = plugin.Configuration.DebugMode ? 360f : 155f;
+        Size = new Vector2(width, height);
         SizeCondition = ImGuiCond.Always;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(width, 155f),
-            MaximumSize = new Vector2(width, 155f),
+            MinimumSize = new Vector2(width, height),
+            MaximumSize = new Vector2(width, height),
         };
     }
 
@@ -58,10 +59,12 @@ internal sealed class MainWindow : Window
             ImGui.TextDisabled(plugin.Configuration.AutoSelectOtherTank
                 ? "未找到原生焦点目标以外的坦克。"
                 : $"监控目标 {plugin.Monitor.ManualTargetLabel()} 当前不在可读取范围。\n靠近该玩家后会自动恢复显示。使用 /dtw add 可改为当前选中的玩家。");
+            DrawDebugPanel();
             return;
         }
 
         DrawTankSlot(target);
+        DrawDebugPanel();
 
         var gameObject = target.GameObject;
         if (!ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem))
@@ -77,6 +80,17 @@ internal sealed class MainWindow : Window
         ImGui.SetTooltip("点击将其设为游戏当前目标");
         if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
             Plugin.TargetManager.Target = gameObject;
+    }
+
+    private void DrawDebugPanel()
+    {
+        if (!plugin.Configuration.DebugMode)
+            return;
+
+        ImGui.Separator();
+        ImGui.TextColored(new Vector4(1f, 0.8f, 0.2f, 1f), "DEBUG 目标检测");
+        foreach (var line in plugin.DebugLines())
+            ImGui.TextWrapped(line);
     }
 
     private void DrawTankSlot(MonitoredTarget target)
