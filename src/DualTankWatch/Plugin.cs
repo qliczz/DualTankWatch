@@ -1,4 +1,5 @@
 using Dalamud.Game.Command;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.Gui.ContextMenu;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
@@ -16,6 +17,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IPartyList PartyList { get; private set; } = null!;
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static ITargetManager TargetManager { get; private set; } = null!;
+    [PluginService] internal static IObjectTable ObjectTable { get; private set; } = null!;
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
     [PluginService] internal static IContextMenu ContextMenu { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
@@ -36,14 +38,14 @@ public sealed class Plugin : IDalamudPlugin
             Configuration.AutoSelectOtherTank = true;
             configurationChanged = true;
         }
-        if (Configuration.Version < 3)
+        if (Configuration.Version < 4)
         {
-            Configuration.Version = 3;
+            Configuration.Version = 4;
             configurationChanged = true;
         }
         if (configurationChanged)
             Configuration.Save();
-        Monitor = new TankMonitorService(PartyList, Configuration);
+        Monitor = new TankMonitorService(PartyList, ObjectTable, Configuration);
         mainWindow = new MainWindow(this) { IsOpen = true };
         configWindow = new ConfigWindow(this);
 
@@ -51,7 +53,7 @@ public sealed class Plugin : IDalamudPlugin
         windowSystem.AddWindow(configWindow);
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "打开副坦克监控。参数：config",
+            HelpMessage = "打开副坦克监控。参数：add / clear / config",
         });
         PluginInterface.UiBuilder.Draw += windowSystem.Draw;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
@@ -80,13 +82,14 @@ public sealed class Plugin : IDalamudPlugin
 
         var targetEntityId = target.TargetObject?.EntityId ?? target.TargetObjectId;
         var member = Monitor.FindPartyMember(target.TargetContentId, targetEntityId);
-        if (member is null)
+        var player = target.TargetObject as IPlayerCharacter ?? member?.GameObject as IPlayerCharacter;
+        if (member is null && player is null)
             return;
 
-        var contentId = member.ContentId;
-        var memberName = member.Name.TextValue;
-        var alreadyMonitored = !Configuration.AutoSelectOtherTank
-                               && Configuration.MonitoredContentId == contentId;
+        var memberName = member?.Name.TextValue ?? player!.Name.TextValue;
+        var alreadyMonitored = member is not null
+            ? Monitor.IsManualTarget(member)
+            : Monitor.IsManualTarget(player!, target.TargetContentId);
         args.AddMenuItem(new MenuItem
         {
             Name = alreadyMonitored ? "从副坦克监控移除" : "加入副坦克监控",
@@ -96,16 +99,16 @@ public sealed class Plugin : IDalamudPlugin
             {
                 if (alreadyMonitored)
                 {
-                    Configuration.MonitoredContentId = 0;
+                    Monitor.ClearManualTarget();
                 }
                 else
                 {
-                    Configuration.AutoSelectOtherTank = false;
-                    Configuration.MonitoredContentId = contentId;
+                    if (member is not null)
+                        Monitor.SetManualTarget(member);
+                    else
+                        Monitor.SetManualTarget(player!, target.TargetContentId);
                     mainWindow.IsOpen = true;
                 }
-
-                Configuration.Save();
                 Log.Information(
                     alreadyMonitored
                         ? "Removed {Name} from the monitor through the player context menu."
@@ -115,10 +118,32 @@ public sealed class Plugin : IDalamudPlugin
         });
     }
 
+    internal bool TryMonitorCurrentTarget()
+    {
+        if (TargetManager.Target is not IPlayerCharacter player)
+            return false;
+
+        var partyMember = Monitor.FindPartyMember(0, player.EntityId);
+        if (partyMember is not null)
+            Monitor.SetManualTarget(partyMember);
+        else
+            Monitor.SetManualTarget(player);
+        mainWindow.IsOpen = true;
+        return true;
+    }
+
     private void OnCommand(string _, string args)
     {
         switch (args.Trim().ToLowerInvariant())
         {
+            case "add":
+                if (!TryMonitorCurrentTarget())
+                    Log.Warning("The current target is not a player character and cannot be monitored.");
+                break;
+            case "clear":
+            case "remove":
+                Monitor.ClearManualTarget();
+                break;
             case "config":
                 configWindow.IsOpen = true;
                 break;

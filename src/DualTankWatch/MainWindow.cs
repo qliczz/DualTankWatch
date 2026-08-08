@@ -1,7 +1,6 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Conditions;
-using Dalamud.Game.ClientState.Party;
 using Dalamud.Interface.Windowing;
 
 namespace DualTankWatch;
@@ -53,18 +52,18 @@ internal sealed class MainWindow : Window
 
     public override void Draw()
     {
-        var member = plugin.Monitor.ResolveMonitoredMember(Plugin.TargetManager.FocusTarget);
-        if (member is null)
+        var target = plugin.Monitor.ResolveMonitoredTarget(Plugin.TargetManager.FocusTarget);
+        if (target is null)
         {
             ImGui.TextDisabled(plugin.Configuration.AutoSelectOtherTank
                 ? "未找到原生焦点目标以外的坦克。"
-                : "指定队员当前不在小队。使用 /dtw config 重新选择。");
+                : $"监控目标 {plugin.Monitor.ManualTargetLabel()} 当前不在可读取范围。\n靠近该玩家后会自动恢复显示。使用 /dtw add 可改为当前选中的玩家。");
             return;
         }
 
-        DrawTankSlot(member);
+        DrawTankSlot(target);
 
-        var gameObject = member.GameObject;
+        var gameObject = target.GameObject;
         if (!ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem))
             return;
 
@@ -80,29 +79,26 @@ internal sealed class MainWindow : Window
             Plugin.TargetManager.Target = gameObject;
     }
 
-    private void DrawTankSlot(IPartyMember member)
+    private void DrawTankSlot(MonitoredTarget target)
     {
-        var hpRatio = member.MaxHP == 0 ? 0f : Math.Clamp(member.CurrentHP / (float)member.MaxHP, 0f, 1f);
+        var hpRatio = target.MaxHp == 0 ? 0f : Math.Clamp(target.CurrentHp / (float)target.MaxHp, 0f, 1f);
         var hpPercent = (int)MathF.Round(hpRatio * 100f);
-        var job = member.ClassJob.TryGetValue(out var classJob)
-            ? classJob.Abbreviation.ToString()
-            : "TANK";
         var hpColor = HealthColor(hpPercent);
 
-        var isCurrentTarget = Plugin.TargetManager.Target?.EntityId == member.EntityId;
+        var isCurrentTarget = Plugin.TargetManager.Target?.EntityId == target.EntityId;
         ImGui.TextColored(isCurrentTarget ? new Vector4(1f, 0.82f, 0.25f, 1f) : hpColor,
-            $"另一名坦克  {member.Name.TextValue}");
+            $"监控目标  {target.Name}");
         ImGui.SameLine();
-        ImGui.TextDisabled(isCurrentTarget ? $"[{job}]  当前已选中" : $"[{job}]  点击选中");
+        ImGui.TextDisabled(isCurrentTarget ? $"[{target.Job}]  当前已选中" : $"[{target.Job}]  点击选中");
 
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, hpColor);
         ImGui.ProgressBar(hpRatio, new Vector2(-1, 25),
-            $"{member.CurrentHP:N0} / {member.MaxHP:N0}   {hpPercent}%");
+            $"{target.CurrentHp:N0} / {target.MaxHp:N0}   {hpPercent}%");
         ImGui.PopStyleColor();
 
         if (plugin.Configuration.ShowShield)
         {
-            var shield = TankMonitorService.ShieldPercent(member);
+            var shield = target.ShieldPercent;
             if (shield > 0)
             {
                 ImGui.PushStyleColor(ImGuiCol.PlotHistogram, new Vector4(0.25f, 0.72f, 1f, 1f));
@@ -113,7 +109,7 @@ internal sealed class MainWindow : Window
             }
         }
 
-        var defensiveStatuses = member.Statuses
+        var defensiveStatuses = target.Statuses
             .Where(DefensiveStatusDetector.IsDefensive)
             .OrderBy(status => status.RemainingTime <= 0 ? float.MaxValue : status.RemainingTime)
             .ToList();
